@@ -14,18 +14,32 @@ func TestHealthEndpoint(t *testing.T) {
 
 	router.ServeHTTP(recorder, req)
 
+	// Verify HTTP status code.
 	if recorder.Code != http.StatusOK {
 		t.Fatalf(
-			"expected status 200, got %d",
+			"expected status %d, got %d",
+			http.StatusOK,
 			recorder.Code,
 		)
 	}
 
-	expected := "{\"status\":\"ok\"}\n"
+	// Verify Content-Type header.
+	contentType := recorder.Header().Get("Content-Type")
+
+	if contentType != "application/json" {
+		t.Errorf(
+			"expected Content-Type application/json, got %s",
+			contentType,
+		)
+	}
+
+	// Verify response body.
+	expected := `{"status":"ok"}`
 
 	if recorder.Body.String() != expected {
-		t.Fatalf(
-			"unexpected response: %s",
+		t.Errorf(
+			"expected response %s, got %s",
+			expected,
 			recorder.Body.String(),
 		)
 	}
