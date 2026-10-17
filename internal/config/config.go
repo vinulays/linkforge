@@ -24,7 +24,7 @@ func Load() (Config, error) {
 	}
 
 	if _, err := net.LookupPort("tcp", cfg.HTTPPort); err != nil {
-		return Config{}, fmt.Errorf("Invalid HTTP_PORT: %w", err)
+		return Config{}, fmt.Errorf("invalid HTTP_PORT: %w", err)
 	}
 
 	return cfg, nil
