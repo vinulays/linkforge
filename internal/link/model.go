@@ -1,1 +1,33 @@
 package link
+
+import (
+	"errors"
+	"time"
+)
+
+const (
+	StatusActive   = "active"
+	StatusDisabled = "disabled"
+)
+
+var (
+	ErrNotFound   = errors.New("link not found")
+	ErrConflict   = errors.New("short code already exists")
+	ErrInvalidURL = errors.New("invalid destination URL")
+)
+
+type Link struct {
+	ShortCode   string
+	OriginalURL string
+	Status      string
+	CreatedAt   time.Time
+	ExpiresAt   *time.Time
+}
+
+func (link Link) IsAvailable(now time.Time) bool {
+	if link.Status != StatusActive {
+		return false
+	}
+
+	return link.ExpiresAt == nil || now.Before(*link.ExpiresAt)
+}
