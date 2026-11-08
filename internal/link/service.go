@@ -39,7 +39,7 @@ func (service *Service) Create(
 	now := time.Now().UTC()
 
 	if expiresAt != nil && !expiresAt.After(now) {
-		return Link{}, errors.New("expiration must be in the future")
+		return Link{}, ErrInvalidExpiration
 	}
 
 	for range maxCreateAttempts {

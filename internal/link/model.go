@@ -11,9 +11,10 @@ const (
 )
 
 var (
-	ErrNotFound   = errors.New("link not found")
-	ErrConflict   = errors.New("short code already exists")
-	ErrInvalidURL = errors.New("invalid destination URL")
+	ErrNotFound          = errors.New("link not found")
+	ErrConflict          = errors.New("short code already exists")
+	ErrInvalidURL        = errors.New("invalid destination URL")
+	ErrInvalidExpiration = errors.New("expiration must be in the future")
 )
 
 type Link struct {

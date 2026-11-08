@@ -12,38 +12,26 @@ import (
 
 	"github.com/vinulays/linkforge/internal/config"
 	httpapi "github.com/vinulays/linkforge/internal/http"
+	"github.com/vinulays/linkforge/internal/link"
+	"github.com/vinulays/linkforge/internal/storage/dynamodb"
 )
 
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
+	if err := run(logger); err != nil {
+		logger.Error("application stopped with error", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(logger *slog.Logger) error {
 	cfg, err := config.Load()
 
 	if err != nil {
-		logger.Error("failed to load configuration", "error", err)
-		os.Exit(1)
+		return err
 	}
-
-	server := &http.Server{
-		Addr:              ":" + cfg.HTTPPort,
-		Handler:           httpapi.NewRouter(),
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       10 * time.Second,
-		WriteTimeout:      10 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
-
-	serverErrors := make(chan error, 1)
-
-	go func() {
-		logger.Info("starting HTTP server",
-			"port", cfg.HTTPPort,
-			"environment", cfg.Environment,
-		)
-
-		serverErrors <- server.ListenAndServe()
-	}()
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -53,16 +41,60 @@ func main() {
 
 	defer stop()
 
+	dbClient, err := dynamodb.NewClient(
+		ctx,
+		cfg.AWSRegion,
+		cfg.DynamoDBEndpoint,
+	)
+
+	if err != nil {
+		return err
+	}
+
+	repository := dynamodb.NewRepository(
+		dbClient,
+		cfg.DynamoDBTable,
+	)
+
+	service := link.NewService(repository)
+
+	router := httpapi.NewRouter(
+		service,
+		cfg.BaseURL,
+		logger,
+	)
+
+	server := &http.Server{
+		Addr:              ":" + cfg.HTTPPort,
+		Handler:           router,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	serverErrors := make(chan error, 1)
+
+	go func() {
+		logger.Info(
+			"starting LinkForge HTTP server",
+			"port", cfg.HTTPPort,
+			"environment", cfg.Environment,
+		)
+
+		serverErrors <- server.ListenAndServe()
+	}()
+
 	select {
 	case <-ctx.Done():
 		logger.Info("shutdown signal received")
+
 	case err := <-serverErrors:
 		if !errors.Is(err, http.ErrServerClosed) {
-			logger.Error("HTTP server failed", "error", err)
-			os.Exit(1)
+			return err
 		}
 
-		return
+		return nil
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(
@@ -73,9 +105,10 @@ func main() {
 	defer cancel()
 
 	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error("graceful shutdown failed", "error", err)
-		os.Exit(1)
+		return err
 	}
 
-	logger.Info("HTTP server stopped")
+	logger.Info("HTTP server stopped gracefully")
+
+	return nil
 }
