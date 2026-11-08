@@ -1,16 +1,31 @@
 package httpapi
 
-import "net/http"
+import (
+	"log/slog"
+	"net/http"
+)
 
-func NewRouter() http.Handler {
+func NewRouter(
+	service LinkService,
+	baseURL string,
+	logger *slog.Logger,
+) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
+	handler := NewHandler(service, baseURL, logger)
 
-		_, _ = w.Write([]byte(`{"status":"ok"}`))
+	mux.HandleFunc("GET /health", func(responseWriter http.ResponseWriter, _ *http.Request) {
+		responseWriter.Header().Set("Content-Type", "application/json")
+		responseWriter.WriteHeader(http.StatusOK)
+
+		if _, err := responseWriter.Write([]byte(`{"status":"ok"}`)); err != nil {
+			logger.Error("failed to write health response", "error", err)
+		}
 	})
+
+	mux.HandleFunc("POST /api/links", handler.CreateLink)
+
+	mux.HandleFunc("GET /{code}", handler.Redirect)
 
 	return mux
 }
