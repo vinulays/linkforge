@@ -14,7 +14,7 @@ import (
 )
 
 type LinkService interface {
-	Create(context.Context, string, *time.Time) (link.Link, error)
+	Create(context.Context, link.CreateInput) (link.Link, error)
 	Resolve(context.Context, string) (link.Link, error)
 }
 
@@ -39,6 +39,7 @@ func NewHandler(
 type createLinkRequest struct {
 	URL       string     `json:"url"`
 	ExpiresAt *time.Time `json:"expiresAt"`
+	Alias     *string    `json:"alias"`
 }
 
 type createLinkResponse struct {
@@ -86,8 +87,11 @@ func (handler *Handler) CreateLink(
 
 	record, err := handler.service.Create(
 		httpRequest.Context(),
-		request.URL,
-		request.ExpiresAt,
+		link.CreateInput{
+			Destination: request.URL,
+			ExpiresAt:   request.ExpiresAt,
+			Alias:       request.Alias,
+		},
 	)
 
 	if err != nil {
@@ -98,6 +102,12 @@ func (handler *Handler) CreateLink(
 		case errors.Is(err, link.ErrInvalidExpiration):
 			writeError(responseWriter, http.StatusBadRequest,
 				"expiration must be in the future")
+		case errors.Is(err, link.ErrInvalidAlias):
+			writeError(responseWriter, http.StatusBadRequest, link.ErrInvalidAlias.Error())
+		case errors.Is(err, link.ErrReservedAlias):
+			writeError(responseWriter, http.StatusBadRequest, link.ErrReservedAlias.Error())
+		case errors.Is(err, link.ErrConflict):
+			writeError(responseWriter, http.StatusConflict, link.ErrConflict.Error())
 		default:
 			handler.logger.Error("failed to create link", "error", err)
 			writeError(responseWriter, http.StatusInternalServerError,

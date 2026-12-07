@@ -16,16 +16,15 @@ import (
 )
 
 type fakeLinkService struct {
-	create  func(context.Context, string, *time.Time) (link.Link, error)
+	create  func(context.Context, link.CreateInput) (link.Link, error)
 	resolve func(context.Context, string) (link.Link, error)
 }
 
 func (f fakeLinkService) Create(
 	ctx context.Context,
-	url string,
-	expiresAt *time.Time,
+	input link.CreateInput,
 ) (link.Link, error) {
-	return f.create(ctx, url, expiresAt)
+	return f.create(ctx, input)
 }
 
 func (f fakeLinkService) Resolve(
@@ -68,16 +67,15 @@ func TestCreateLink(t *testing.T) {
 	service := fakeLinkService{
 		create: func(
 			_ context.Context,
-			destination string,
-			_ *time.Time,
+			input link.CreateInput,
 		) (link.Link, error) {
-			if destination != "https://example.com" {
-				t.Errorf("unexpected destination: %s", destination)
+			if input.Destination != "https://example.com" || input.Alias != nil {
+				t.Errorf("unexpected input: %+v", input)
 			}
 
 			return link.Link{
 				ShortCode:   "aB72xQ9z",
-				OriginalURL: destination,
+				OriginalURL: input.Destination,
 				Status:      link.StatusActive,
 				CreatedAt:   now,
 			}, nil
