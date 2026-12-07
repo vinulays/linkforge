@@ -14,32 +14,38 @@ import (
 const maxCreateAttempts = 5
 
 type Service struct {
-	repo Repository
+	repo         Repository
+	generateCode func() (string, error)
 }
 
 func NewService(repo Repository) *Service {
-	return &Service{repo: repo}
+	return &Service{repo: repo, generateCode: shortcode.GenerateDefault}
 }
 
 func (service *Service) Create(
 	ctx context.Context,
-	destination string,
-	expiresAt *time.Time,
+	input CreateInput,
 ) (Link, error) {
-	parsed, err := url.Parse(destination)
+	parsed, err := url.Parse(input.Destination)
 
 	if err != nil ||
 		(parsed.Scheme != "http" && parsed.Scheme != "https") ||
 		parsed.Hostname() == "" ||
 		parsed.User != nil ||
-		strings.ContainsAny(destination, "\r\n\t") {
+		strings.ContainsAny(input.Destination, "\r\n\t") {
 		return Link{}, ErrInvalidURL
 	}
 
 	now := time.Now().UTC()
 
-	if expiresAt != nil && !expiresAt.After(now) {
+	if input.ExpiresAt != nil && !input.ExpiresAt.After(now) {
 		return Link{}, ErrInvalidExpiration
+	}
+
+	if input.Alias != nil {
+		if err := validateAlias(*input.Alias); err != nil {
+			return Link{}, err
+		}
 	}
 
 	for range maxCreateAttempts {
@@ -47,18 +53,28 @@ func (service *Service) Create(
 			return Link{}, err
 		}
 
-		code, err := shortcode.GenerateDefault()
+		var code string
 
-		if err != nil {
-			return Link{}, fmt.Errorf("generate short code: %w", err)
+		if input.Alias != nil {
+			code = *input.Alias
+		} else {
+			code, err = service.generateCode()
+
+			if err != nil {
+				return Link{}, fmt.Errorf("generate short code: %w", err)
+			}
+
+			if isReservedCode(code) {
+				continue
+			}
 		}
 
 		record := Link{
 			ShortCode:   code,
-			OriginalURL: destination,
+			OriginalURL: input.Destination,
 			Status:      StatusActive,
 			CreatedAt:   now,
-			ExpiresAt:   expiresAt,
+			ExpiresAt:   input.ExpiresAt,
 		}
 
 		err = service.repo.Create(ctx, record)
@@ -67,7 +83,7 @@ func (service *Service) Create(
 			return record, nil
 		}
 
-		if errors.Is(err, ErrConflict) {
+		if input.Alias == nil && errors.Is(err, ErrConflict) {
 			continue
 		}
 

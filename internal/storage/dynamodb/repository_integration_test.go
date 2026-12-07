@@ -3,9 +3,15 @@ package dynamodb
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"sync"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	awssdkdb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/vinulays/linkforge/internal/link"
 	"github.com/vinulays/linkforge/internal/shortcode"
@@ -77,6 +83,90 @@ func TestRepositoryIntegration(t *testing.T) {
 
 		if !errors.Is(err, link.ErrNotFound) {
 			t.Errorf("expected not found, got %v", err)
+		}
+	})
+
+	t.Run("concurrent alias claims", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+
+		alias := "alias-" + code
+		service := link.NewService(repo)
+
+		const contenders = 10
+
+		type outcome struct {
+			record link.Link
+			err    error
+		}
+
+		results := make(chan outcome, contenders)
+		start := make(chan struct{})
+
+		var wg sync.WaitGroup
+
+		for i := range contenders {
+			wg.Go(func() {
+				<-start
+
+				record, err := service.Create(ctx, link.CreateInput{
+					Destination: fmt.Sprintf("https://example.com/contender/%d", i),
+					Alias:       &alias,
+				})
+
+				results <- outcome{record: record, err: err}
+			})
+		}
+
+		close(start)
+		wg.Wait()
+		close(results)
+
+		successes, conflicts := 0, 0
+		var winner link.Link
+
+		for result := range results {
+			switch {
+			case result.err == nil:
+				successes++
+				winner = result.record
+			case errors.Is(result.err, link.ErrConflict):
+				conflicts++
+			default:
+				t.Errorf("unexpected claim error: %v", result.err)
+			}
+		}
+
+		if successes > 0 {
+			t.Cleanup(func() {
+				cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cleanupCancel()
+
+				_, err := client.DeleteItem(cleanupCtx, &awssdkdb.DeleteItemInput{
+					TableName: aws.String(table),
+					Key: map[string]types.AttributeValue{
+						"shortCode": &types.AttributeValueMemberS{Value: alias},
+					},
+				})
+
+				if err != nil {
+					t.Errorf("clean up alias: %v", err)
+				}
+			})
+		}
+
+		if successes != 1 || conflicts != contenders-1 {
+			t.Fatalf("expected one winner and %d conflicts, got %d winners and %d conflicts", contenders-1, successes, conflicts)
+		}
+
+		stored, err := repo.GetByCode(ctx, alias)
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if stored.ShortCode != alias || stored.OriginalURL != winner.OriginalURL {
+			t.Fatalf("stored link does not match winner: %+v, winner: %+v", stored, winner)
 		}
 	})
 }

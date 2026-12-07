@@ -15,7 +15,15 @@ var (
 	ErrConflict          = errors.New("short code already exists")
 	ErrInvalidURL        = errors.New("invalid destination URL")
 	ErrInvalidExpiration = errors.New("expiration must be in the future")
+	ErrInvalidAlias      = errors.New("alias must be 3-32 ASCII letters, digits, hyphens, or underscores")
+	ErrReservedAlias     = errors.New("alias is reserved")
 )
+
+type CreateInput struct {
+	Destination string
+	ExpiresAt   *time.Time
+	Alias       *string
+}
 
 type Link struct {
 	ShortCode   string
