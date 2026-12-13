@@ -56,7 +56,11 @@ func run(logger *slog.Logger) error {
 		cfg.DynamoDBTable,
 	)
 
-	service := link.NewService(repository)
+	service, err := link.NewService(repository, cfg.BaseURL)
+
+	if err != nil {
+		return err
+	}
 
 	router := httpapi.NewRouter(
 		service,

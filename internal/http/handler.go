@@ -99,6 +99,8 @@ func (handler *Handler) CreateLink(
 		case errors.Is(err, link.ErrInvalidURL):
 			writeError(responseWriter, http.StatusBadRequest,
 				"invalid destination URL")
+		case errors.Is(err, link.ErrBlockedURL):
+			writeError(responseWriter, http.StatusBadRequest, link.ErrBlockedURL.Error())
 		case errors.Is(err, link.ErrInvalidExpiration):
 			writeError(responseWriter, http.StatusBadRequest,
 				"expiration must be in the future")

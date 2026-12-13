@@ -99,6 +99,7 @@ func TestCreateLinkErrorMapping(t *testing.T) {
 		{"reserved alias", link.ErrReservedAlias, http.StatusBadRequest, link.ErrReservedAlias.Error(), false},
 		{"conflict", link.ErrConflict, http.StatusConflict, link.ErrConflict.Error(), false},
 		{"invalid URL", link.ErrInvalidURL, http.StatusBadRequest, link.ErrInvalidURL.Error(), false},
+		{"blocked URL", link.ErrBlockedURL, http.StatusBadRequest, link.ErrBlockedURL.Error(), false},
 		{"invalid expiration", link.ErrInvalidExpiration, http.StatusBadRequest, link.ErrInvalidExpiration.Error(), false},
 		{"unexpected", errors.New("private database details"), http.StatusInternalServerError, "internal server error", true},
 	} {
@@ -158,7 +159,13 @@ func TestCreateLinkRejectsNonStringAlias(t *testing.T) {
 
 // Exercise the real service through the router without a database dependency.
 func TestAliasHTTPFlow(t *testing.T) {
-	router := newTestRouter(link.NewService(&aliasRepository{records: make(map[string]link.Link)}))
+	service, err := link.NewService(&aliasRepository{records: make(map[string]link.Link)}, "http://localhost:8080")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	router := newTestRouter(service)
 
 	for _, alias := range []string{"Launch_2026-go", "launch_2026-go"} {
 		destination := "https://example.com/" + alias
