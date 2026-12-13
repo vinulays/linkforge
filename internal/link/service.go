@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"strings"
 	"time"
 
@@ -16,24 +15,33 @@ const maxCreateAttempts = 5
 type Service struct {
 	repo         Repository
 	generateCode func() (string, error)
+	ownHostname  string
 }
 
-func NewService(repo Repository) *Service {
-	return &Service{repo: repo, generateCode: shortcode.GenerateDefault}
+func NewService(repo Repository, baseURL string) (*Service, error) {
+	parsed, hostname, err := parseHTTPURL(baseURL)
+
+	if err != nil {
+		return nil, fmt.Errorf("invalid base URL: %w", err)
+	}
+
+	if parsed.Path != "" || parsed.RawQuery != "" || parsed.ForceQuery || strings.Contains(baseURL, "#") {
+		return nil, fmt.Errorf("invalid base URL: %w", ErrInvalidURL)
+	}
+
+	return &Service{
+		repo:         repo,
+		generateCode: shortcode.GenerateDefault,
+		ownHostname:  hostname,
+	}, nil
 }
 
 func (service *Service) Create(
 	ctx context.Context,
 	input CreateInput,
 ) (Link, error) {
-	parsed, err := url.Parse(input.Destination)
-
-	if err != nil ||
-		(parsed.Scheme != "http" && parsed.Scheme != "https") ||
-		parsed.Hostname() == "" ||
-		parsed.User != nil ||
-		strings.ContainsAny(input.Destination, "\r\n\t") {
-		return Link{}, ErrInvalidURL
+	if err := validateDestination(input.Destination, service.ownHostname); err != nil {
+		return Link{}, err
 	}
 
 	now := time.Now().UTC()
@@ -54,6 +62,7 @@ func (service *Service) Create(
 		}
 
 		var code string
+		var err error
 
 		if input.Alias != nil {
 			code = *input.Alias

@@ -91,7 +91,11 @@ func TestRepositoryIntegration(t *testing.T) {
 		defer cancel()
 
 		alias := "alias-" + code
-		service := link.NewService(repo)
+		service, err := link.NewService(repo, "https://short.example.org")
+
+		if err != nil {
+			t.Fatal(err)
+		}
 
 		const contenders = 10
 

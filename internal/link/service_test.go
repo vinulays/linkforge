@@ -15,6 +15,18 @@ type fakeRepository struct {
 	createErr   error
 }
 
+func newTestService(t testing.TB, repo Repository) *Service {
+	t.Helper()
+
+	service, err := NewService(repo, "https://short.example.org")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return service
+}
+
 func newFakeRepository() *fakeRepository {
 	return &fakeRepository{
 		records: make(map[string]Link),
@@ -55,7 +67,7 @@ func (f *fakeRepository) GetByCode(
 
 func TestCreateAndResolve(t *testing.T) {
 	repo := newFakeRepository()
-	service := NewService(repo)
+	service := newTestService(t, repo)
 	ctx := context.Background()
 
 	created, err := service.Create(
@@ -79,7 +91,7 @@ func TestCreateAndResolve(t *testing.T) {
 }
 
 func TestCreateRejectsInvalidURL(t *testing.T) {
-	service := NewService(newFakeRepository())
+	service := newTestService(t, newFakeRepository())
 
 	_, err := service.Create(
 		context.Background(),
@@ -93,7 +105,7 @@ func TestCreateRejectsInvalidURL(t *testing.T) {
 
 func TestExpiredLink(t *testing.T) {
 	repo := newFakeRepository()
-	service := NewService(repo)
+	service := newTestService(t, repo)
 
 	expired := time.Now().Add(-time.Hour)
 
@@ -113,7 +125,7 @@ func TestExpiredLink(t *testing.T) {
 
 func TestDisabledLink(t *testing.T) {
 	repo := newFakeRepository()
-	service := NewService(repo)
+	service := newTestService(t, repo)
 
 	repo.records["disabled"] = Link{
 		ShortCode:   "disabled",
@@ -130,7 +142,7 @@ func TestDisabledLink(t *testing.T) {
 
 func TestCreateCustomAliases(t *testing.T) {
 	repo := newFakeRepository()
-	service := NewService(repo)
+	service := newTestService(t, repo)
 
 	service.generateCode = func() (string, error) {
 		t.Fatal("custom aliases must not generate codes")
@@ -172,7 +184,7 @@ func TestCreateRejectsInvalidAliases(t *testing.T) {
 	for _, alias := range aliases {
 		t.Run(fmt.Sprintf("%q", alias), func(t *testing.T) {
 			repo := newFakeRepository()
-			service := NewService(repo)
+			service := newTestService(t, repo)
 
 			_, err := service.Create(context.Background(), CreateInput{Destination: "https://example.com", Alias: &alias})
 
@@ -193,7 +205,7 @@ func TestCreateRejectsReservedAliases(t *testing.T) {
 			t.Run(alias, func(t *testing.T) {
 				repo := newFakeRepository()
 
-				_, err := NewService(repo).Create(context.Background(), CreateInput{Destination: "https://example.com", Alias: &alias})
+				_, err := newTestService(t, repo).Create(context.Background(), CreateInput{Destination: "https://example.com", Alias: &alias})
 
 				if !errors.Is(err, ErrReservedAlias) || repo.createCalls != 0 {
 					t.Fatalf("expected reserved alias without storage calls, got %v (%d calls)", err, repo.createCalls)
@@ -207,7 +219,7 @@ func TestCreateAliasConflict(t *testing.T) {
 	for _, expired := range []bool{false, true} {
 		t.Run(fmt.Sprintf("expired=%t", expired), func(t *testing.T) {
 			repo := newFakeRepository()
-			service := NewService(repo)
+			service := newTestService(t, repo)
 
 			service.generateCode = func() (string, error) {
 				t.Fatal("alias conflict must not generate a replacement")
@@ -246,7 +258,7 @@ func TestCreateGeneratedCodeRetries(t *testing.T) {
 	repo := newFakeRepository()
 	repo.records["occupied"] = Link{ShortCode: "occupied", OriginalURL: "https://example.com/original"}
 
-	service := NewService(repo)
+	service := newTestService(t, repo)
 	candidates := []string{"HeAlTh", "occupied", "newCode1"}
 	generated := 0
 
@@ -278,7 +290,7 @@ func TestCreateGeneratedCodeExhaustion(t *testing.T) {
 			repo := newFakeRepository()
 			repo.records["occupied"] = Link{ShortCode: "occupied"}
 
-			service := NewService(repo)
+			service := newTestService(t, repo)
 			generated := 0
 
 			service.generateCode = func() (string, error) {
@@ -318,7 +330,7 @@ func TestCreateCancellationAndStorageErrors(t *testing.T) {
 
 			t.Run("canceled", func(t *testing.T) {
 				repo := newFakeRepository()
-				service := NewService(repo)
+				service := newTestService(t, repo)
 
 				service.generateCode = func() (string, error) {
 					t.Fatal("canceled request generated a code")
@@ -341,7 +353,7 @@ func TestCreateCancellationAndStorageErrors(t *testing.T) {
 				failure := errors.New("storage unavailable")
 				repo.createErr = failure
 
-				_, err := NewService(repo).Create(context.Background(), input)
+				_, err := newTestService(t, repo).Create(context.Background(), input)
 
 				if !errors.Is(err, failure) || err == failure || repo.createCalls != 1 {
 					t.Fatalf("expected wrapped storage error without retry, got %v (%d writes)", err, repo.createCalls)
@@ -353,7 +365,7 @@ func TestCreateCancellationAndStorageErrors(t *testing.T) {
 
 func TestCreateGeneratorError(t *testing.T) {
 	repo := newFakeRepository()
-	service := NewService(repo)
+	service := newTestService(t, repo)
 	failure := errors.New("generator unavailable")
 	service.generateCode = func() (string, error) { return "", failure }
 
@@ -368,7 +380,7 @@ func TestCreateRejectsPastExpiration(t *testing.T) {
 	repo := newFakeRepository()
 	past := time.Now().Add(-time.Hour)
 
-	_, err := NewService(repo).Create(context.Background(), CreateInput{Destination: "https://example.com", ExpiresAt: &past})
+	_, err := newTestService(t, repo).Create(context.Background(), CreateInput{Destination: "https://example.com", ExpiresAt: &past})
 
 	if !errors.Is(err, ErrInvalidExpiration) || repo.createCalls != 0 {
 		t.Fatalf("expected invalid expiration without writes, got %v (%d writes)", err, repo.createCalls)
